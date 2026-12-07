@@ -5,6 +5,7 @@
 //! - `samples.jsonl` one line per sample (append only)
 //! - `state.json`    read offsets, counted messages, backoff, last sample time
 //! - `sample.lock`   held while a sample runs, so two runs never count the same bytes
+//! - `tap.json`      limit % last read from Claude Code's statusline input (`tokmeter tap`)
 
 use crate::transcripts::reader::ReadState;
 use serde::{Deserialize, Serialize};
@@ -93,6 +94,21 @@ impl Store {
     /// Write state atomically: temp file, then rename over the old one.
     pub fn save_state(&self, state: &State) -> std::io::Result<()> {
         write_atomic(&self.state_path(), &serde_json::to_vec(state)?)
+    }
+
+    pub fn tap_path(&self) -> PathBuf {
+        self.dir.join("tap.json")
+    }
+
+    /// Save the statusline limits atomically (many statusline refreshes may race).
+    pub fn save_tap<T: Serialize>(&self, tapped: &T) -> std::io::Result<()> {
+        let tmp = self.dir.join(format!("tap.{}.tmp", std::process::id()));
+        fs::write(&tmp, serde_json::to_vec(tapped)?)?;
+        fs::rename(tmp, self.tap_path())
+    }
+
+    pub fn load_tap<T: for<'de> Deserialize<'de>>(&self) -> Option<T> {
+        serde_json::from_str(&fs::read_to_string(self.tap_path()).ok()?).ok()
     }
 
     pub fn append_sample<T: Serialize>(&self, sample: &T) -> std::io::Result<()> {

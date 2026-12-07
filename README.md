@@ -29,8 +29,21 @@ tokmeter report      # 1% ≈ N tokens, per window, per model, per token type
 tokmeter uninstall
 ```
 
+## Recommended: feed it from your statusline
+Claude Code passes the limit % to your statusline command on every refresh. Add one line to
+your statusline script so tokmeter can use it instead of calling the usage API (which answers
+429 when other tools poll it too):
+
+```bash
+input=$(cat)                      # your script probably does this already
+echo "$input" | tokmeter tap &    # add this line
+```
+
+`tokmeter tap` is silent, always exits 0 and never changes your statusline output.
+
 ## How it reads data
-- **Limit %**: `GET api.anthropic.com/api/oauth/usage` with the token Claude Code already stores
+- **Limit %**: from your statusline (`tokmeter tap`, when younger than 10 minutes), else
+  `GET api.anthropic.com/api/oauth/usage` with the token Claude Code already stores
   (macOS Keychain `Claude Code-credentials`, else `~/.claude/.credentials.json`). Read-only: it never
   refreshes or writes your credentials. Uses `utilization_precise` when available.
 - **Tokens**: Claude Code transcripts `~/.claude/projects/**/*.jsonl` (incl. subagents), read

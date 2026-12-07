@@ -1,5 +1,6 @@
 //! One sample: the limit percentages now, and the tokens this machine spent since the last one.
 
+use crate::limits::statusline_tap::{self, Tapped};
 use crate::limits::stored_login::{self, Identity};
 use crate::limits::usage_api::{self, UsageError, Window};
 use crate::store::State;
@@ -24,9 +25,15 @@ pub struct Sample {
     pub seven_day: Option<Window>,
     #[serde(default)]
     pub tokens: ByModel,
+    /// Where the percentages came from: `statusline` (tap) or `api`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
     /// Why the percentages are missing, when they are.
     pub error: Option<String>,
 }
+
+/// Statusline limits younger than this are used instead of calling the API.
+const TAP_MAX_AGE_SECS: i64 = 600;
 
 /// Machine name from the `hostname` command (Windows: `COMPUTERNAME`). `$HOSTNAME` is not
 /// trusted: servers often set it to a bind address such as `0.0.0.0`.
@@ -41,12 +48,29 @@ fn hostname() -> String {
         .unwrap_or_else(|| "unknown".into())
 }
 
-/// Percentages + identity, honouring a backoff left by an earlier 429.
-fn read_limits(state: &mut State, now_unix: i64) -> (Identity, Option<usage_api::Limits>, Option<String>) {
-    let login = match stored_login::load() {
-        Ok(l) => l,
-        Err(e) => return (Identity::default(), None, Some(e.to_string())),
+/// Percentages, where they came from, and why they are missing.
+struct Read {
+    limits: Option<usage_api::Limits>,
+    source: Option<String>,
+    error: Option<String>,
+}
+
+/// Fresh statusline limits first (no request); otherwise the API, honouring a 429 backoff.
+fn read_limits(state: &mut State, tapped: Option<Tapped>, now_unix: i64) -> (Identity, Read) {
+    let login = stored_login::load();
+    let identity = login.as_ref().map(|l| l.identity.clone()).unwrap_or_default();
+    if let Some(l) = statusline_tap::fresh(tapped, now_unix, TAP_MAX_AGE_SECS) {
+        return (identity, Read { limits: Some(l), source: Some("statusline".into()), error: None });
+    }
+    let (id, limits, error) = match login {
+        Ok(l) => call_api(state, l, now_unix),
+        Err(e) => (identity, None, Some(e.to_string())),
     };
+    let source = limits.as_ref().map(|_| "api".to_owned());
+    (id, Read { limits, source, error })
+}
+
+fn call_api(state: &mut State, login: stored_login::StoredLogin, now_unix: i64) -> (Identity, Option<usage_api::Limits>, Option<String>) {
     if let Some(until) = state.backoff_until.filter(|u| *u > now_unix) {
         return (login.identity, None, Some(format!("backing off after a 429 for {}s more", until - now_unix)));
     }
@@ -63,12 +87,12 @@ fn read_limits(state: &mut State, now_unix: i64) -> (Identity, Option<usage_api:
 }
 
 /// Take a sample and advance `state` (the caller appends it and saves the state under the lock).
-pub fn take(state: &mut State) -> Sample {
+pub fn take(state: &mut State, tapped: Option<Tapped>) -> Sample {
     let now = Timestamp::now();
     let now_unix = now.as_second();
     let files = discover::list_transcripts(&discover::config_roots());
     let tokens = reader::read_incremental(&files, &mut state.read, now_unix);
-    let (id, limits, error) = read_limits(state, now_unix);
+    let (id, Read { limits, source, error }) = read_limits(state, tapped, now_unix);
     let sample = Sample {
         ts: now.to_string(),
         since: state.last_sample.clone(),
@@ -80,6 +104,7 @@ pub fn take(state: &mut State) -> Sample {
         five_hour: limits.as_ref().and_then(|l| l.five_hour.clone()),
         seven_day: limits.as_ref().and_then(|l| l.seven_day.clone()),
         tokens,
+        source,
         error,
     };
     state.last_sample = Some(sample.ts.clone());
@@ -87,6 +112,6 @@ pub fn take(state: &mut State) -> Sample {
 }
 
 /// What a sample would say right now, without remembering anything (`tokmeter now`).
-pub fn peek(state: &State) -> Sample {
-    take(&mut state.clone())
+pub fn peek(state: &State, tapped: Option<Tapped>) -> Sample {
+    take(&mut state.clone(), tapped)
 }

@@ -30,6 +30,9 @@ enum Cmd {
     },
     /// Show what a sample would record right now, without saving anything.
     Now,
+    /// Statusline hook: save the limit % Claude Code passes to the statusline (reads JSON on stdin).
+    /// Add `echo "$input" | tokmeter tap &` to your statusline script.
+    Tap,
     /// "1% of the limit ≈ N tokens", per limit window, from the recorded samples.
     Report {
         /// Which limit to relate tokens to.
@@ -69,6 +72,7 @@ fn main() {
     match Cli::parse().cmd {
         Cmd::Sample { print } => commands::sample(print),
         Cmd::Now => commands::now(),
+        Cmd::Tap => commands::tap(),
         Cmd::Report { window, since, account, tier, json } => commands::report(window, since, account, tier, json),
         Cmd::Tokens { since, json } => commands::tokens(since, json),
         Cmd::Limits { json } => commands::limits(json),

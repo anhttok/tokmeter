@@ -90,3 +90,35 @@ fn a_store_without_a_token_is_no_login() {
     assert!(parse_stored(r#"{"other":{}}"#).is_none());
     assert!(parse_stored("not json").is_none());
 }
+
+// ---- statusline tap -----------------------------------------------------------------------
+
+use tokmeter::limits::statusline_tap::{Tapped, fresh, parse_statusline};
+
+/// Shape of the JSON Claude Code pipes to the statusline command (trimmed).
+const STATUSLINE: &str = r#"{"session_id":"s","model":{"id":"claude-opus-5-5"},"context_window":{"used_percentage":40},
+  "rate_limits":{"five_hour":{"used_percentage":23.5,"resets_at":1796648000},"seven_day":{"used_percentage":22.4,"resets_at":1797100000}}}"#;
+
+#[test]
+fn the_statusline_json_gives_both_windows_with_decimals() {
+    let l = parse_statusline(STATUSLINE).unwrap();
+    let five = l.five_hour.unwrap();
+    assert_eq!(five.pct, 23.5);
+    assert_eq!(five.resets_at.as_deref(), Some("2026-12-07T12:53:20Z"));
+    assert_eq!(l.seven_day.unwrap().pct, 22.4);
+}
+
+#[test]
+fn a_statusline_json_without_rate_limits_saves_nothing() {
+    assert!(parse_statusline(r#"{"session_id":"s","model":{"id":"x"}}"#).is_none(), "API-key logins have no rate_limits");
+    assert!(parse_statusline("garbage").is_none());
+}
+
+#[test]
+fn tapped_limits_are_used_only_while_fresh() {
+    let tapped = Tapped { at: 1000, limits: parse_statusline(STATUSLINE).unwrap() };
+    assert!(fresh(Some(tapped.clone()), 1000 + 600, 600).is_some(), "10 minutes old is still fresh");
+    assert!(fresh(Some(tapped.clone()), 1000 + 601, 600).is_none(), "older falls back to the API");
+    assert!(fresh(Some(tapped), 900, 600).is_none(), "a tap from the future (clock change) is ignored");
+    assert!(fresh(None, 1000, 600).is_none());
+}

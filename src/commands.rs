@@ -2,7 +2,7 @@
 
 use crate::WindowArg;
 use jiff::{SignedDuration, Timestamp};
-use tokmeter::limits::{stored_login, usage_api};
+use tokmeter::limits::{statusline_tap, stored_login, usage_api};
 use tokmeter::report::{self, Window};
 use tokmeter::report_print::{self, compact, local_time};
 use tokmeter::sample::{self, Sample};
@@ -26,7 +26,7 @@ pub fn sample(print: bool) {
         return;
     };
     let mut state = store.load_state();
-    let s = sample::take(&mut state);
+    let s = sample::take(&mut state, store.load_tap());
     if let Err(e) = store.append_sample(&s).and_then(|_| store.save_state(&state)) {
         fail(&format!("cannot write samples: {e}"));
     }
@@ -48,10 +48,13 @@ fn pct_line(name: &str, w: &Option<usage_api::Window>) {
 pub fn now() {
     let store = open_store();
     let state = store.load_state();
-    let s = sample::peek(&state);
+    let s = sample::peek(&state, store.load_tap());
     println!("plan {} · tier {}", s.plan.as_deref().unwrap_or("unknown"), s.tier.as_deref().unwrap_or("unknown"));
     pct_line("5-hour", &s.five_hour);
     pct_line("weekly", &s.seven_day);
+    if let Some(src) = &s.source {
+        println!("(from {src})");
+    }
     if let Some(e) = &s.error {
         println!("({e})");
     }
@@ -81,6 +84,22 @@ pub fn report(window: WindowArg, since: Option<u64>, account: Option<String>, ti
         println!("{}", serde_json::to_string_pretty(&groups).expect("serialize report"));
     } else {
         report_print::print(&groups, name);
+    }
+}
+
+/// Statusline hook: read Claude Code's statusline JSON from stdin and save its limit windows.
+/// Silent and always exits 0, so it can never break the statusline.
+pub fn tap() {
+    use std::io::Read;
+    let mut input = String::new();
+    // Statusline JSON is a few KB; cap it so a stray huge stdin cannot hang the statusline.
+    if std::io::stdin().take(1 << 20).read_to_string(&mut input).is_err() {
+        return;
+    }
+    let Some(limits) = statusline_tap::parse_statusline(&input) else { return };
+    let tapped = statusline_tap::Tapped { at: Timestamp::now().as_second(), limits };
+    if let Ok(store) = Store::open(data_dir()) {
+        let _ = store.save_tap(&tapped);
     }
 }
 
