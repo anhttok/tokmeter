@@ -90,6 +90,7 @@ fn main() {
     match Cli::parse().cmd {
         Cmd::Sample { print, data_dir, claude_config_dir } => {
             // SAFETY: still single-threaded here; nothing else reads or writes the environment yet.
+            #[allow(unsafe_code)]
             unsafe {
                 if let Some(d) = data_dir {
                     std::env::set_var("TOKMETER_DATA_DIR", d);

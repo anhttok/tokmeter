@@ -30,3 +30,10 @@ panic = "abort"
 [profile.dist]
 inherits = "release"
 lto = "thin"
+
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
