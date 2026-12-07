@@ -99,3 +99,15 @@ fn samples_without_a_percentage_are_skipped() {
     let g = &build(&[sample(0, 10.0, 0, 0), no_pct], Window::FiveHour)[0];
     assert_eq!((g.skipped, g.windows.len()), (1, 0));
 }
+
+#[test]
+fn a_reset_time_that_drifts_across_a_minute_boundary_is_still_the_same_window() {
+    let mut drifted = sample(5, 11.0, 1000, 0);
+    drifted.five_hour = Some(Pct { pct: 11.0, resets_at: Some("2026-12-07T10:09:01Z".into()) });
+    let mut later = sample(10, 12.0, 1000, 0);
+    later.five_hour = Some(Pct { pct: 12.0, resets_at: Some("2026-12-07T10:11:00Z".into()) });
+    let g = &build(&[sample(0, 10.0, 0, 0), drifted, later], Window::FiveHour)[0];
+    assert_eq!(g.skipped, 0, "60 s of drift (e.g. statusline vs API) is one window");
+    assert_eq!(g.windows.len(), 1, "and it is reported as one row");
+    assert_eq!(g.windows[0].pairs, 2);
+}

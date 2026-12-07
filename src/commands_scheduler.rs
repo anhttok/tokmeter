@@ -10,10 +10,13 @@ const TAP_LINE: &str = r#"{ printf '%s' "$input" | tokmeter tap >/dev/null 2>&1 
 
 pub fn install(interval_secs: u64) {
     let secs = scheduler::check_interval(interval_secs).unwrap_or_else(|e| fail(&e));
-    let exe = std::env::current_exe().and_then(|p| p.canonicalize()).unwrap_or_else(|e| fail(&format!("cannot find own path: {e}")));
+    // Not canonicalized: a package manager's stable link (e.g. ~/.cargo/bin) survives upgrades,
+    // its versioned target does not; Windows canonical paths also gain a `\\?\` prefix.
+    let exe = std::env::current_exe().unwrap_or_else(|e| fail(&format!("cannot find own path: {e}")));
+    warn_if_temporary(&exe);
     let dir = data_dir();
     let store = Store::open(dir.clone()).unwrap_or_else(|e| fail(&format!("cannot open data dir {}: {e}", dir.display())));
-    let what = os_activate::install(&exe, secs, &store.dir).unwrap_or_else(|e| fail(&e));
+    let what = os_activate::install(&exe, &job_args(), secs, &store.dir).unwrap_or_else(|e| fail(&e));
     if let Err(e) = (Config { interval_secs: secs }).save(&store.dir) {
         fail(&format!("installed, but cannot save config.json: {e}"));
     }
@@ -23,6 +26,27 @@ pub fn install(interval_secs: u64) {
     println!("Recommended: let your Claude Code statusline feed the limit % (no API calls).");
     println!("Add this line to your statusline script, after it reads stdin into $input:");
     println!("  {TAP_LINE}");
+}
+
+/// `sample` plus the environment the job needs: schedulers start jobs without your shell's variables.
+fn job_args() -> Vec<String> {
+    let mut args = vec!["sample".to_string()];
+    let set = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
+    if let Some(d) = set("TOKMETER_DATA_DIR") {
+        args.extend(["--data-dir".into(), d]);
+    }
+    if let Some(c) = set("CLAUDE_CONFIG_DIR") {
+        args.extend(["--claude-config-dir".into(), c]);
+    }
+    args
+}
+
+fn warn_if_temporary(exe: &std::path::Path) {
+    let p = exe.to_string_lossy();
+    let temporary = p.contains("/target/") || p.contains("\\target\\") || exe.starts_with(std::env::temp_dir());
+    if temporary {
+        eprintln!("warning: scheduling a build/temporary copy ({p}); install tokmeter properly so the job survives a rebuild");
+    }
 }
 
 pub fn uninstall() {

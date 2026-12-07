@@ -6,6 +6,8 @@
 //! - `state.json`    read offsets, counted messages, backoff, last sample time
 //! - `sample.lock`   held while a sample runs, so two runs never count the same bytes
 //! - `tap.json`      limit % last read from Claude Code's statusline input (`tokmeter tap`)
+//! - `config.json`   the interval chosen at `install`
+//! - `sample.log`    errors of scheduled runs (started over past 1 MB)
 
 use crate::transcripts::reader::ReadState;
 use serde::{Deserialize, Serialize};
@@ -110,6 +112,14 @@ impl Store {
 
     pub fn load_tap<T: for<'de> Deserialize<'de>>(&self) -> Option<T> {
         serde_json::from_str(&fs::read_to_string(self.tap_path()).ok()?).ok()
+    }
+
+    /// The scheduler appends errors to `sample.log`; start it over once it passes 1 MB.
+    pub fn trim_log(&self) {
+        let p = self.dir.join("sample.log");
+        if fs::metadata(&p).is_ok_and(|m| m.len() > 1 << 20) {
+            let _ = OpenOptions::new().write(true).open(&p).and_then(|f| f.set_len(0));
+        }
     }
 
     pub fn append_sample<T: Serialize>(&self, sample: &T) -> std::io::Result<()> {

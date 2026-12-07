@@ -35,7 +35,9 @@ pub struct Tapped {
 impl Tapped {
     /// `prev` updated with the windows read at `now`. Per window: a missing reading keeps the
     /// old one; a newer reset (new window) replaces it; an older reset (stale idle session) is
-    /// ignored; in the same window the higher percentage wins, and a lower one does not refresh it.
+    /// ignored; in the same window only a higher percentage counts as a new reading. Idle sessions
+    /// repeat their last value every refresh, so an unchanged value must age out: then `sample`
+    /// asks the API, which also sees usage from other machines and claude.ai.
     pub fn merge(prev: Option<Tapped>, now: i64, new: Limits) -> Tapped {
         let prev = prev.unwrap_or_default();
         Tapped { five_hour: pick(prev.five_hour, new.five_hour, now), seven_day: pick(prev.seven_day, new.seven_day, now) }
@@ -56,7 +58,7 @@ fn pick(old: Option<TappedWindow>, new: Option<Window>, now: i64) -> Option<Tapp
     match (reset_secs(&old.window), reset_secs(&new)) {
         (Some(o), Some(n)) if n > o + SAME_WINDOW_SECS => fresh,
         (Some(o), Some(n)) if n < o - SAME_WINDOW_SECS => Some(old),
-        _ if new.pct >= old.window.pct => fresh,
+        _ if new.pct > old.window.pct => Some(TappedWindow { at: now, window: Window { pct: new.pct, resets_at: old.window.resets_at } }),
         _ => Some(old),
     }
 }

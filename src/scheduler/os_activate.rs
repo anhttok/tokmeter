@@ -33,15 +33,38 @@ fn gui_domain() -> Result<String, String> {
 }
 
 #[cfg(target_os = "macos")]
-pub fn install(exe: &Path, secs: u64, data_dir: &Path) -> Result<String, String> {
+fn job_loaded(domain: &str) -> bool {
+    run("launchctl", &["print", &format!("{domain}/{}", super::LABEL)]).is_ok()
+}
+
+#[cfg(target_os = "macos")]
+pub fn install(exe: &Path, args: &[String], secs: u64, data_dir: &Path) -> Result<String, String> {
     let plist = plist_path()?;
     std::fs::create_dir_all(plist.parent().unwrap()).map_err(|e| e.to_string())?;
-    let body = job_files::launchd_plist(exe, secs, &data_dir.join("sample.log"));
+    let body = job_files::launchd_plist(exe, args, secs, &data_dir.join("sample.log"));
     std::fs::write(&plist, body).map_err(|e| format!("cannot write {}: {e}", plist.display()))?;
     let domain = gui_domain()?;
     // Re-install: drop the old job first (fails harmlessly when none is loaded).
+    // Re-install: drop the old job first and wait until launchd has really let it go, else
+    // bootstrap fails with "Input/output error" / "Operation already in progress".
     let _ = run("launchctl", &["bootout", &format!("{domain}/{}", super::LABEL)]);
-    run("launchctl", &["bootstrap", &domain, &plist.to_string_lossy()])?;
+    for _ in 0..20 {
+        if !job_loaded(&domain) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    let mut last = Ok(String::new());
+    for attempt in 0..3 {
+        if attempt > 0 {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+        last = run("launchctl", &["bootstrap", &domain, &plist.to_string_lossy()]);
+        if last.is_ok() {
+            break;
+        }
+    }
+    last?;
     Ok(format!("launchd agent {}", plist.display()))
 }
 
@@ -58,8 +81,7 @@ pub fn uninstall() -> Result<String, String> {
 
 #[cfg(target_os = "macos")]
 pub fn installed() -> bool {
-    let loaded = gui_domain().and_then(|d| run("launchctl", &["print", &format!("{d}/{}", super::LABEL)])).is_ok();
-    loaded && plist_path().is_ok_and(|p| p.exists())
+    gui_domain().is_ok_and(|d| job_loaded(&d)) && plist_path().is_ok_and(|p| p.exists())
 }
 
 // ---------------------------------------------------------------- Linux: systemd --user
@@ -71,10 +93,21 @@ fn unit_dir() -> Result<PathBuf, String> {
 }
 
 #[cfg(target_os = "linux")]
-pub fn install(exe: &Path, secs: u64, _data_dir: &Path) -> Result<String, String> {
+pub fn install(exe: &Path, args: &[String], secs: u64, data_dir: &Path) -> Result<String, String> {
+    // No user systemd (WSL, containers, SSH without a login session): say how to use cron instead.
+    if run("systemctl", &["--user", "show-environment"]).is_err() {
+        let cmd: Vec<String> =
+            std::iter::once(exe.to_string_lossy().into_owned()).chain(args.iter().cloned()).map(|w| format!("'{w}'")).collect();
+        return Err(format!(
+            "no systemd user session here; add this line with `crontab -e` instead:\n*/{} * * * * {} >> '{}' 2>&1",
+            secs / 60,
+            cmd.join(" "),
+            data_dir.join("sample.log").display()
+        ));
+    }
     let dir = unit_dir()?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    std::fs::write(dir.join("tokmeter.service"), job_files::systemd_service(exe)).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join("tokmeter.service"), job_files::systemd_service(exe, args)).map_err(|e| e.to_string())?;
     std::fs::write(dir.join("tokmeter.timer"), job_files::systemd_timer(secs)).map_err(|e| e.to_string())?;
     run("systemctl", &["--user", "daemon-reload"])?;
     run("systemctl", &["--user", "enable", "--now", "tokmeter.timer"])?;
@@ -99,22 +132,33 @@ pub fn uninstall() -> Result<String, String> {
 
 #[cfg(target_os = "linux")]
 pub fn installed() -> bool {
-    run("systemctl", &["--user", "is-enabled", "tokmeter.timer"]).is_ok()
+    run("systemctl", &["--user", "is-active", "tokmeter.timer"]).is_ok()
 }
 
 // ---------------------------------------------------------------- Windows: Task Scheduler
 
 #[cfg(windows)]
-pub fn install(exe: &Path, secs: u64, _data_dir: &Path) -> Result<String, String> {
+pub fn install(exe: &Path, args: &[String], secs: u64, _data_dir: &Path) -> Result<String, String> {
     let conhost = std::env::var_os("SystemRoot").map(|r| PathBuf::from(r).join("System32").join("conhost.exe")).filter(|p| p.exists());
-    let command = job_files::windows_task_command(exe, conhost.as_deref());
+    let command = job_files::windows_task_command(exe, args, conhost.as_deref());
     if command.len() > 261 {
         return Err(format!("path too long for Task Scheduler (/TR max 261 chars): {command}"));
     }
     let args = job_files::schtasks_create_args(&command, secs);
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     run("schtasks", &args)?;
-    Ok(format!("scheduled task \"tokmeter\" every {} min", job_files::windows_minutes(secs)))
+    // schtasks makes tasks "start only on AC power"; laptops on battery would get no samples.
+    let battery = run(
+        "powershell",
+        &[
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "Set-ScheduledTask -TaskName tokmeter -Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable) | Out-Null",
+        ],
+    );
+    let note = if battery.is_err() { " (could not allow running on battery)" } else { "" };
+    Ok(format!("scheduled task \"tokmeter\" every {} min{note}", job_files::windows_minutes(secs)))
 }
 
 #[cfg(windows)]
@@ -133,7 +177,7 @@ pub fn installed() -> bool {
 // ---------------------------------------------------------------- anything else
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
-pub fn install(_exe: &Path, _secs: u64, _data_dir: &Path) -> Result<String, String> {
+pub fn install(_exe: &Path, _args: &[String], _secs: u64, _data_dir: &Path) -> Result<String, String> {
     let _ = home();
     Err("no scheduler support on this OS: run `tokmeter sample` from cron".into())
 }

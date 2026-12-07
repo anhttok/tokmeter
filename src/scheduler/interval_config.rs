@@ -9,9 +9,16 @@ pub const DEFAULT_SECS: u64 = 300;
 /// 60 minutes: slower sampling blurs which turns spent which percent.
 pub const MAX_SECS: u64 = 3600;
 
-/// The interval if it is inside 5–60 minutes, else a message saying why not.
+/// The interval if it is whole minutes inside 5–60 minutes, else a message saying why not.
 pub fn check_interval(secs: u64) -> Result<u64, String> {
-    if (MIN_SECS..=MAX_SECS).contains(&secs) { Ok(secs) } else { Err(format!("interval must be between 5m and 60m (got {secs}s)")) }
+    if !(MIN_SECS..=MAX_SECS).contains(&secs) {
+        Err(format!("interval must be between 5m and 60m (got {secs}s)"))
+    } else if !secs.is_multiple_of(60) {
+        // Task Scheduler counts whole minutes; keep every OS on the same schedule.
+        Err(format!("interval must be whole minutes (got {secs}s)"))
+    } else {
+        Ok(secs)
+    }
 }
 
 /// `<data dir>/config.json`, written by `install`.

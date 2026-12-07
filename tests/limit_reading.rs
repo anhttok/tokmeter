@@ -183,3 +183,10 @@ fn a_reading_for_the_previous_window_is_ignored_and_a_new_window_replaces_the_ol
 fn a_window_that_has_already_reset_is_not_used() {
     assert_eq!(five_hour_after(&[(RESET - 60, 50.0, RESET)], RESET + 1), None);
 }
+
+#[test]
+fn an_idle_session_repeating_the_same_percentage_lets_the_reading_age_out() {
+    // Usage on another machine would not show here, so an unchanged value must not stay fresh.
+    let seen = five_hour_after(&[(1000, 12.0, RESET), (1300, 12.0, RESET), (1590, 12.0, RESET)], 1000 + 601);
+    assert_eq!(seen, None, "12% was first seen 601 s ago and never rose: ask the API instead");
+}

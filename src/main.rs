@@ -29,6 +29,12 @@ enum Cmd {
         /// Print the sample as JSON too.
         #[arg(long)]
         print: bool,
+        /// Data dir (set by `install` when TOKMETER_DATA_DIR was set: schedulers drop env vars).
+        #[arg(long, hide = true)]
+        data_dir: Option<String>,
+        /// Claude config dirs, comma separated (set by `install` from CLAUDE_CONFIG_DIR).
+        #[arg(long, hide = true)]
+        claude_config_dir: Option<String>,
     },
     /// Show what a sample would record right now, without saving anything.
     Now,
@@ -82,7 +88,18 @@ enum Cmd {
 
 fn main() {
     match Cli::parse().cmd {
-        Cmd::Sample { print } => commands::sample(print),
+        Cmd::Sample { print, data_dir, claude_config_dir } => {
+            // SAFETY: still single-threaded here; nothing else reads or writes the environment yet.
+            unsafe {
+                if let Some(d) = data_dir {
+                    std::env::set_var("TOKMETER_DATA_DIR", d);
+                }
+                if let Some(c) = claude_config_dir {
+                    std::env::set_var("CLAUDE_CONFIG_DIR", c);
+                }
+            }
+            commands::sample(print)
+        }
         Cmd::Now => commands::now(),
         Cmd::Tap => commands::tap(),
         Cmd::Report { window, since, account, tier, json } => commands::report(window, since, account, tier, json),

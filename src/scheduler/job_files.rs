@@ -7,9 +7,12 @@ fn xml_escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
-/// macOS LaunchAgent plist: runs `<exe> sample` at load and every `secs` seconds.
-pub fn launchd_plist(exe: &Path, secs: u64, log: &Path) -> String {
-    let exe = xml_escape(&exe.to_string_lossy());
+/// macOS LaunchAgent plist: runs `<exe> <args>` at load and every `secs` seconds.
+pub fn launchd_plist(exe: &Path, args: &[String], secs: u64, log: &Path) -> String {
+    let words: String = std::iter::once(exe.to_string_lossy().into_owned())
+        .chain(args.iter().cloned())
+        .map(|w| format!("<string>{}</string>", xml_escape(&w)))
+        .collect();
     let log = xml_escape(&log.to_string_lossy());
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -18,7 +21,7 @@ pub fn launchd_plist(exe: &Path, secs: u64, log: &Path) -> String {
 <dict>
   <key>Label</key><string>{LABEL}</string>
   <key>ProgramArguments</key>
-  <array><string>{exe}</string><string>sample</string></array>
+  <array>{words}</array>
   <key>StartInterval</key><integer>{secs}</integer>
   <key>RunAtLoad</key><true/>
   <key>ProcessType</key><string>Background</string>
@@ -31,23 +34,26 @@ pub fn launchd_plist(exe: &Path, secs: u64, log: &Path) -> String {
     )
 }
 
-/// systemd quoting for one ExecStart word: double quotes, `\` `"` escaped, `%` doubled.
+/// systemd quoting for one ExecStart word: double quotes, `\` `"` escaped, `%` and `$` doubled
+/// (systemd expands both, even inside quotes).
 fn systemd_quote(s: &str) -> String {
-    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"").replace('%', "%%"))
+    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\"").replace('%', "%%").replace('$', "$$"))
 }
 
-/// `~/.config/systemd/user/tokmeter.service`: one sample run.
-pub fn systemd_service(exe: &Path) -> String {
+/// `~/.config/systemd/user/tokmeter.service`: one `<exe> <args>` run.
+pub fn systemd_service(exe: &Path, args: &[String]) -> String {
+    let words: Vec<String> =
+        std::iter::once(exe.to_string_lossy().into_owned()).chain(args.iter().cloned()).map(|w| systemd_quote(&w)).collect();
     format!(
-        "[Unit]\nDescription=tokmeter: record Claude limit percent and token usage\n\n[Service]\nType=oneshot\nExecStart={} sample\nNice=10\n",
-        systemd_quote(&exe.to_string_lossy())
+        "[Unit]\nDescription=tokmeter: record Claude limit percent and token usage\n\n[Service]\nType=oneshot\nExecStart={}\nNice=10\n",
+        words.join(" ")
     )
 }
 
 /// `~/.config/systemd/user/tokmeter.timer`: start once after boot, then every `secs`.
 pub fn systemd_timer(secs: u64) -> String {
     format!(
-        "[Unit]\nDescription=Run tokmeter sample every {} min\n\n[Timer]\nOnBootSec=60s\nOnUnitActiveSec={secs}s\nAccuracySec=30s\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n",
+        "[Unit]\nDescription=Run tokmeter sample every {} min\n\n[Timer]\nOnBootSec=60s\nOnUnitActiveSec={secs}s\nAccuracySec=30s\n\n[Install]\nWantedBy=timers.target\n",
         secs / 60
     )
 }
@@ -59,11 +65,14 @@ pub fn windows_minutes(secs: u64) -> u64 {
 
 /// The command Task Scheduler runs. `conhost --headless` keeps a console window from
 /// flashing up every few minutes; `/TR` is limited to 261 characters.
-pub fn windows_task_command(exe: &Path, conhost: Option<&Path>) -> String {
-    let exe = exe.to_string_lossy();
+pub fn windows_task_command(exe: &Path, args: &[String], conhost: Option<&Path>) -> String {
+    let words: Vec<String> = std::iter::once(exe.to_string_lossy().into_owned())
+        .chain(args.iter().cloned())
+        .map(|w| if w.starts_with("--") && !w.contains(' ') { w } else { format!("\"{w}\"") })
+        .collect();
     match conhost {
-        Some(c) => format!("\"{}\" --headless \"{exe}\" sample", c.to_string_lossy()),
-        None => format!("\"{exe}\" sample"),
+        Some(c) => format!("\"{}\" --headless {}", c.to_string_lossy(), words.join(" ")),
+        None => words.join(" "),
     }
 }
 

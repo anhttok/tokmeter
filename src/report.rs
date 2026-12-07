@@ -71,12 +71,24 @@ fn round_minute(s: &str) -> Option<String> {
     s.parse::<Timestamp>().ok()?.round(Unit::Minute).ok().map(|t| t.to_string())
 }
 
+/// Resets this close are the same window: the reported time jitters, and the statusline and the
+/// API may disagree by a few seconds.
+const SAME_WINDOW_SECS: i64 = 120;
+
+fn secs(rfc3339: &str) -> Option<i64> {
+    rfc3339.parse::<Timestamp>().ok().map(|t| t.as_second())
+}
+
 fn pick(s: &Sample, w: Window) -> Option<(f64, String)> {
     let win = match w {
         Window::FiveHour => s.five_hour.as_ref()?,
         Window::SevenDay => s.seven_day.as_ref()?,
     };
     Some((win.pct, round_minute(win.resets_at.as_deref()?)?))
+}
+
+fn same_window(a: &str, b: &str) -> bool {
+    matches!((secs(a), secs(b)), (Some(x), Some(y)) if (x - y).abs() <= SAME_WINDOW_SECS)
 }
 
 fn label(v: &Option<String>) -> String {
@@ -108,7 +120,7 @@ pub fn build(samples: &[Sample], w: Window) -> Vec<GroupReport> {
             g.skipped += 1;
             continue;
         };
-        if !same_owner || !contiguous || r0 != r1 || p1 < p0 {
+        if !same_owner || !contiguous || !same_window(&r0, &r1) || p1 < p0 {
             g.skipped += 1;
             continue;
         }
@@ -119,7 +131,9 @@ pub fn build(samples: &[Sample], w: Window) -> Vec<GroupReport> {
             }
             continue;
         }
-        let row = rows[gi].entry(r1.clone()).or_insert_with(|| WindowRow { resets_at: r1, ..Default::default() });
+        // File the pair under the row of this window, even if its reset time jittered a little.
+        let key = rows[gi].keys().find(|k| same_window(k, &r1)).cloned().unwrap_or(r1);
+        let row = rows[gi].entry(key.clone()).or_insert_with(|| WindowRow { resets_at: key, ..Default::default() });
         row.pct += p1 - p0;
         row.pairs += 1;
         for (m, t) in &cur.tokens {

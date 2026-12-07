@@ -25,6 +25,7 @@ pub fn sample(print: bool) {
         eprintln!("tokmeter: another sample is running; skipping this one");
         return;
     };
+    store.trim_log();
     let mut state = store.load_state();
     let s = sample::take(&mut state, store.load_tap());
     if let Err(e) = store.append_sample(&s).and_then(|_| store.save_state(&state)) {
