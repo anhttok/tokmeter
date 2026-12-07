@@ -19,9 +19,10 @@ const STALE_LOCK: Duration = Duration::from_secs(600);
 
 pub fn data_dir() -> PathBuf {
     if let Ok(d) = std::env::var("TOKMETER_DATA_DIR")
-        && !d.trim().is_empty() {
-            return PathBuf::from(d);
-        }
+        && !d.trim().is_empty()
+    {
+        return PathBuf::from(d);
+    }
     dirs::data_dir().unwrap_or_else(std::env::temp_dir).join("tokmeter")
 }
 

@@ -46,9 +46,7 @@ impl Channels {
     }
 
     pub fn total(&self) -> u64 {
-        [self.input, self.output, self.cache_read, self.cache_write_5m, self.cache_write_1h]
-            .iter()
-            .fold(0u64, |a, b| a.saturating_add(*b))
+        [self.input, self.output, self.cache_read, self.cache_write_5m, self.cache_write_1h].iter().fold(0u64, |a, b| a.saturating_add(*b))
     }
 
     pub fn is_zero(&self) -> bool {

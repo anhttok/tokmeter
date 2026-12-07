@@ -78,12 +78,7 @@ pub fn parse_stored(json: &str) -> Option<StoredLogin> {
         access_token,
         expires_at_ms: o.expires_at,
         scopes: o.scopes,
-        identity: Identity {
-            account: o.account_uuid,
-            org: o.organization_uuid,
-            plan: o.subscription_type,
-            tier: o.rate_limit_tier,
-        },
+        identity: Identity { account: o.account_uuid, org: o.organization_uuid, plan: o.subscription_type, tier: o.rate_limit_tier },
     })
 }
 
@@ -91,10 +86,7 @@ fn from_keychain() -> Option<StoredLogin> {
     if !cfg!(target_os = "macos") {
         return None;
     }
-    let out = Command::new("/usr/bin/security")
-        .args(["find-generic-password", "-s", KEYCHAIN_SERVICE, "-w"])
-        .output()
-        .ok()?;
+    let out = Command::new("/usr/bin/security").args(["find-generic-password", "-s", KEYCHAIN_SERVICE, "-w"]).output().ok()?;
     if !out.status.success() {
         return None;
     }
@@ -115,11 +107,12 @@ fn stored_files() -> Vec<PathBuf> {
 /// Find the login and check its token may read usage.
 pub fn load() -> Result<StoredLogin, LoginError> {
     if let Ok(t) = std::env::var("TOKMETER_OAUTH_TOKEN")
-        && !t.trim().is_empty() {
-            return Ok(StoredLogin { access_token: t.trim().to_owned(), expires_at_ms: None, scopes: None, identity: Identity::default() });
-        }
-    let found = from_keychain()
-        .or_else(|| stored_files().iter().find_map(|p| std::fs::read_to_string(p).ok().and_then(|s| parse_stored(&s))));
+        && !t.trim().is_empty()
+    {
+        return Ok(StoredLogin { access_token: t.trim().to_owned(), expires_at_ms: None, scopes: None, identity: Identity::default() });
+    }
+    let found =
+        from_keychain().or_else(|| stored_files().iter().find_map(|p| std::fs::read_to_string(p).ok().and_then(|s| parse_stored(&s))));
     check_scope(found.ok_or(LoginError::NotFound)?)
 }
 

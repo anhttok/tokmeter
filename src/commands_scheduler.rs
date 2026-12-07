@@ -6,7 +6,7 @@ use tokmeter::sample::Sample;
 use tokmeter::scheduler::{self, Config, os_activate};
 use tokmeter::store::{Store, data_dir};
 
-const TAP_LINE: &str = r#"echo "$input" | tokmeter tap &"#;
+const TAP_LINE: &str = r#"{ printf '%s' "$input" | tokmeter tap >/dev/null 2>&1 & }"#;
 
 pub fn install(interval_secs: u64) {
     let secs = scheduler::check_interval(interval_secs).unwrap_or_else(|e| fail(&e));

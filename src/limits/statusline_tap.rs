@@ -64,11 +64,7 @@ fn pick(old: Option<TappedWindow>, new: Option<Window>, now: i64) -> Option<Tapp
 fn window(v: &Value, name: &str) -> Option<Window> {
     let w = v.get("rate_limits")?.get(name)?;
     let pct = w.get("used_percentage")?.as_f64().filter(|p| p.is_finite())?;
-    let resets_at = w
-        .get("resets_at")
-        .and_then(Value::as_i64)
-        .and_then(|s| Timestamp::from_second(s).ok())
-        .map(|t| t.to_string());
+    let resets_at = w.get("resets_at").and_then(Value::as_i64).and_then(|s| Timestamp::from_second(s).ok()).map(|t| t.to_string());
     Some(Window { pct, resets_at })
 }
 

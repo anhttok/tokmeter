@@ -118,7 +118,10 @@ pub fn tokens(since_secs: u64, json: bool) {
 }
 
 fn print_tokens(by_model: &ByModel) {
-    println!("{:<28} {:>9} {:>12} {:>10} {:>14} {:>12} {:>12}", "model", "messages", "input", "output", "cache_read", "write_5m", "write_1h");
+    println!(
+        "{:<28} {:>9} {:>12} {:>10} {:>14} {:>12} {:>12}",
+        "model", "messages", "input", "output", "cache_read", "write_5m", "write_1h"
+    );
     let row = |name: &str, t: &ModelTotals| {
         let c = &t.channels;
         println!(

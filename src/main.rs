@@ -33,7 +33,7 @@ enum Cmd {
     /// Show what a sample would record right now, without saving anything.
     Now,
     /// Statusline hook: save the limit % Claude Code passes to the statusline (reads JSON on stdin).
-    /// Add `echo "$input" | tokmeter tap &` to your statusline script.
+    /// Add `printf '%s' "$input" | tokmeter tap >/dev/null 2>&1 &` to your statusline script.
     Tap,
     /// "1% of the limit ≈ N tokens", per limit window, from the recorded samples.
     Report {

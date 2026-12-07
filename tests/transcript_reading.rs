@@ -65,7 +65,12 @@ fn a_message_repeated_on_every_content_block_is_counted_once() {
     let ws = Workspace::new("dup");
     let line = assistant_line("msg_1", "req_1", OPUS, T, 2, 100, 5000, 300, 0);
     let f = ws.write("a.jsonl", &[line.clone(), line.clone(), line]);
-    assert_totals(&count_everything(&[f]), OPUS, 1, Channels { input: 2, output: 100, cache_read: 5000, cache_write_5m: 300, cache_write_1h: 0 });
+    assert_totals(
+        &count_everything(&[f]),
+        OPUS,
+        1,
+        Channels { input: 2, output: 100, cache_read: 5000, cache_write_5m: 300, cache_write_1h: 0 },
+    );
 }
 
 #[test]
@@ -92,7 +97,11 @@ fn the_same_message_in_a_subagent_replay_file_is_not_counted_twice() {
 fn synthetic_messages_and_api_error_lines_are_ignored() {
     let ws = Workspace::new("skip");
     let synthetic = assistant_line("msg_s", "req_s", "<synthetic>", T, 0, 10, 0, 0, 0);
-    let error = assistant_line("msg_e", "req_e", OPUS, T, 5, 5, 0, 0, 0).replacen(r#""type":"assistant""#, r#""type":"assistant","isApiErrorMessage":true"#, 1);
+    let error = assistant_line("msg_e", "req_e", OPUS, T, 5, 5, 0, 0, 0).replacen(
+        r#""type":"assistant""#,
+        r#""type":"assistant","isApiErrorMessage":true"#,
+        1,
+    );
     let user = r#"{"type":"user","timestamp":"2026-12-07T05:00:00Z","message":{"role":"user","content":"usage"}}"#.to_string();
     let f = ws.write("a.jsonl", &[synthetic, error, user, "not json at all \"usage\" \"assistant\"".into()]);
     assert!(count_everything(&[f]).is_empty());
@@ -114,7 +123,9 @@ fn an_advisor_iteration_is_counted_under_its_own_model() {
 #[test]
 fn cache_writes_without_a_ttl_split_count_as_five_minute_writes() {
     let ws = Workspace::new("nosplit");
-    let line = format!(r#"{{"type":"assistant","timestamp":"{T}","requestId":"r","message":{{"id":"m","model":"{OPUS}","usage":{{"input_tokens":1,"output_tokens":1,"cache_creation_input_tokens":400}}}}}}"#);
+    let line = format!(
+        r#"{{"type":"assistant","timestamp":"{T}","requestId":"r","message":{{"id":"m","model":"{OPUS}","usage":{{"input_tokens":1,"output_tokens":1,"cache_creation_input_tokens":400}}}}}}"#
+    );
     assert_eq!(count_everything(&[ws.write("a.jsonl", &[line])])[OPUS].channels.cache_write_5m, 400);
 }
 
@@ -205,10 +216,13 @@ fn a_session_file_that_appears_later_is_counted_but_its_old_history_is_not() {
     read_incremental(std::slice::from_ref(&a), &mut state, at(60));
 
     // A new root / remounted disk brings a file with yesterday's lines plus one fresh line.
-    let b = ws.write("b.jsonl", &[
-        assistant_line("msg_old", "r_old", OPUS, &ts(-24 * 60), 1, 9999, 0, 0, 0),
-        assistant_line("msg_new", "r_new", OPUS, &ts(63), 1, 7, 0, 0, 0),
-    ]);
+    let b = ws.write(
+        "b.jsonl",
+        &[
+            assistant_line("msg_old", "r_old", OPUS, &ts(-24 * 60), 1, 9999, 0, 0, 0),
+            assistant_line("msg_new", "r_new", OPUS, &ts(63), 1, 7, 0, 0, 0),
+        ],
+    );
     let got = read_incremental(&[a, b], &mut state, at(65));
     assert_totals(&got, OPUS, 1, Channels { input: 1, output: 7, ..Default::default() });
 }
@@ -216,18 +230,18 @@ fn a_session_file_that_appears_later_is_counted_but_its_old_history_is_not() {
 #[test]
 fn a_rewritten_file_does_not_bring_back_its_history() {
     let ws = Workspace::new("rewrite");
-    let f = ws.write("a.jsonl", &[
-        assistant_line("msg_1", "r1", OPUS, &ts(0), 1, 50, 0, 0, 0),
-        assistant_line("msg_2", "r2", OPUS, &ts(1), 1, 60, 0, 0, 0),
-    ]);
+    let f = ws.write(
+        "a.jsonl",
+        &[assistant_line("msg_1", "r1", OPUS, &ts(0), 1, 50, 0, 0, 0), assistant_line("msg_2", "r2", OPUS, &ts(1), 1, 60, 0, 0, 0)],
+    );
     let mut state = ReadState::default();
     read_incremental(std::slice::from_ref(&f), &mut state, at(120));
     // Replaced by a shorter file with one old line and one new line.
     let _ = std::fs::remove_file(&f);
-    let f = ws.write("a.jsonl", &[
-        assistant_line("msg_1", "r1", OPUS, &ts(0), 1, 50, 0, 0, 0),
-        assistant_line("msg_3", "r3", OPUS, &ts(122), 1, 3, 0, 0, 0),
-    ]);
+    let f = ws.write(
+        "a.jsonl",
+        &[assistant_line("msg_1", "r1", OPUS, &ts(0), 1, 50, 0, 0, 0), assistant_line("msg_3", "r3", OPUS, &ts(122), 1, 3, 0, 0, 0)],
+    );
     assert_eq!(read_incremental(&[f], &mut state, at(125))[OPUS].channels.output, 3);
 }
 
@@ -265,10 +279,10 @@ fn a_full_scan_keeps_a_last_line_without_newline() {
 #[test]
 fn totals_add_up_across_models() {
     let ws = Workspace::new("total");
-    let f = ws.write("a.jsonl", &[
-        assistant_line("m1", "r1", OPUS, T, 1, 10, 100, 0, 0),
-        assistant_line("m2", "r2", "claude-sonnet-5-5", T, 2, 20, 200, 0, 0),
-    ]);
+    let f = ws.write(
+        "a.jsonl",
+        &[assistant_line("m1", "r1", OPUS, T, 1, 10, 100, 0, 0), assistant_line("m2", "r2", "claude-sonnet-5-5", T, 2, 20, 200, 0, 0)],
+    );
     let total = grand_total(&count_everything(&[f]));
     assert_eq!((total.messages, total.channels.output, total.channels.cache_read), (2, 30, 300));
 }

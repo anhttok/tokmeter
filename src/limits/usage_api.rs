@@ -32,7 +32,9 @@ pub enum UsageError {
     /// 403: token lacks the usage scope.
     Forbidden,
     /// 429: back off for this many seconds (server's Retry-After, else a default).
-    RateLimited { retry_after_secs: u64 },
+    RateLimited {
+        retry_after_secs: u64,
+    },
     Http(u16),
     Network(String),
     BadBody(String),
@@ -103,11 +105,8 @@ pub fn interpret(status: u16, retry_after: Option<&str>, body: &str) -> Result<L
 
 /// Call the endpoint once.
 pub fn fetch(access_token: &str) -> Result<Limits, UsageError> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(20)))
-        .http_status_as_error(false)
-        .build()
-        .into();
+    let agent: ureq::Agent =
+        ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(20))).http_status_as_error(false).build().into();
     let mut resp = agent
         .get(USAGE_URL)
         .header("Authorization", &format!("Bearer {access_token}"))

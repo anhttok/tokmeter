@@ -11,11 +11,7 @@ pub const MAX_SECS: u64 = 3600;
 
 /// The interval if it is inside 5–60 minutes, else a message saying why not.
 pub fn check_interval(secs: u64) -> Result<u64, String> {
-    if (MIN_SECS..=MAX_SECS).contains(&secs) {
-        Ok(secs)
-    } else {
-        Err(format!("interval must be between 5m and 60m (got {secs}s)"))
-    }
+    if (MIN_SECS..=MAX_SECS).contains(&secs) { Ok(secs) } else { Err(format!("interval must be between 5m and 60m (got {secs}s)")) }
 }
 
 /// `<data dir>/config.json`, written by `install`.
