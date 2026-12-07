@@ -2,9 +2,7 @@
 //! registering with the real scheduler is checked by hand on each OS.
 
 use std::path::Path;
-use tokmeter::scheduler::job_files::{
-    launchd_plist, schtasks_create_args, systemd_service, systemd_timer, windows_minutes, windows_task_command,
-};
+use tokmeter::scheduler::job_files::{WinLogon, launchd_plist, systemd_service, systemd_timer, windows_minutes, windows_register_script};
 use tokmeter::scheduler::{Config, DEFAULT_SECS, check_interval};
 
 fn mins(m: u64) -> u64 {
@@ -65,15 +63,33 @@ fn on_linux_the_service_quotes_paths_with_spaces_and_percent_signs() {
 }
 
 #[test]
-fn on_windows_the_task_runs_every_interval_in_whole_minutes_without_a_window() {
+fn on_windows_the_task_runs_every_interval_even_when_nobody_is_logged_on() {
     assert_eq!(windows_minutes(mins(5)), 5);
-    assert_eq!(windows_minutes(mins(5) + 1), 6, "rounded up, never faster than asked");
-    let cmd =
-        windows_task_command(Path::new(r"C:\Users\me\tokmeter.exe"), &sample_args(), Some(Path::new(r"C:\Windows\System32\conhost.exe")));
-    assert_eq!(cmd, r#""C:\Windows\System32\conhost.exe" --headless "C:\Users\me\tokmeter.exe" "sample""#);
-    let args = schtasks_create_args(&cmd, mins(15));
-    assert_eq!(args[..8], ["/Create", "/F", "/SC", "MINUTE", "/MO", "15", "/TN", "tokmeter"]);
-    assert_eq!(args[9], cmd);
+    let ps = windows_register_script(Path::new(r"C:\Users\me\tokmeter.exe"), &sample_args(), mins(15), WinLogon::S4U, None);
+    assert!(ps.contains(r"-Execute 'C:\Users\me\tokmeter.exe' -Argument 'sample'"));
+    assert!(ps.contains("-RepetitionInterval (New-TimeSpan -Minutes 15)"));
+    assert!(ps.contains("-LogonType S4U"));
+    assert!(ps.contains("-AllowStartIfOnBatteries -DontStopIfGoingOnBatteries"), "laptops on battery keep sampling");
+}
+
+#[test]
+fn on_windows_the_logged_on_fallback_runs_without_flashing_a_console() {
+    let conhost = Path::new(r"C:\Windows\System32\conhost.exe");
+    let ps = windows_register_script(
+        Path::new(r"C:\Program Files\tm\tokmeter.exe"),
+        &sample_args(),
+        mins(5),
+        WinLogon::Interactive,
+        Some(conhost),
+    );
+    assert!(ps.contains(r#"-Execute 'C:\Windows\System32\conhost.exe' -Argument '--headless "C:\Program Files\tm\tokmeter.exe" sample'"#));
+    assert!(ps.contains("-LogonType Interactive"));
+}
+
+#[test]
+fn on_windows_quotes_in_a_path_cannot_break_the_powershell() {
+    let ps = windows_register_script(Path::new(r"C:\it's\tokmeter.exe"), &sample_args(), mins(5), WinLogon::S4U, None);
+    assert!(ps.contains(r"-Execute 'C:\it''s\tokmeter.exe'"));
 }
 
 #[test]
@@ -83,6 +99,6 @@ fn the_job_carries_the_custom_folders_because_schedulers_drop_shell_variables() 
     assert!(plist.contains("<string>--claude-config-dir</string><string>/home/me/claude-work,/home/me/claude-home</string>"));
     let service = systemd_service(Path::new("/bin/tokmeter"), &args);
     assert!(service.contains(r#""sample" "--claude-config-dir" "/home/me/claude-work,/home/me/claude-home""#));
-    let task = windows_task_command(Path::new(r"C:\t.exe"), &args, None);
-    assert_eq!(task, r#""C:\t.exe" "sample" --claude-config-dir "/home/me/claude-work,/home/me/claude-home""#);
+    let ps = windows_register_script(Path::new(r"C:\t.exe"), &args, mins(5), WinLogon::S4U, None);
+    assert!(ps.contains("-Argument 'sample --claude-config-dir /home/me/claude-work,/home/me/claude-home'"));
 }

@@ -66,6 +66,8 @@ account per machine.
   claude.ai is detected (Δ% with no local tokens) and left out of the ratio.
 - The usage endpoint is undocumented and may change, and it answers 429 to frequent polling;
   tokmeter backs off as long as the server asks (at least 60 s).
+- Windows: the task is registered to run whether or not you are logged on (S4U, no stored
+  password); if Windows refuses that (non-admin account), it runs while you are logged on.
 - Linux: the timer runs while you are logged in; `loginctl enable-linger $USER` keeps it running
   after logout.
 

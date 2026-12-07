@@ -138,27 +138,27 @@ pub fn installed() -> bool {
 // ---------------------------------------------------------------- Windows: Task Scheduler
 
 #[cfg(windows)]
-pub fn install(exe: &Path, args: &[String], secs: u64, _data_dir: &Path) -> Result<String, String> {
-    let conhost = std::env::var_os("SystemRoot").map(|r| PathBuf::from(r).join("System32").join("conhost.exe")).filter(|p| p.exists());
-    let command = job_files::windows_task_command(exe, args, conhost.as_deref());
-    if command.len() > 261 {
-        return Err(format!("path too long for Task Scheduler (/TR max 261 chars): {command}"));
+fn register(script: &str, data_dir: &Path) -> Result<String, String> {
+    let file = data_dir.join("register-task.ps1");
+    std::fs::write(&file, script).map_err(|e| e.to_string())?;
+    let r = run("powershell", &["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", &file.to_string_lossy()]);
+    let _ = std::fs::remove_file(&file);
+    r
+}
+
+#[cfg(windows)]
+pub fn install(exe: &Path, args: &[String], secs: u64, data_dir: &Path) -> Result<String, String> {
+    use job_files::{WinLogon, windows_minutes, windows_register_script};
+    let every = windows_minutes(secs);
+    // S4U first: runs on boxes nobody is logged on to (an interactive-only task would never start).
+    let s4u = windows_register_script(exe, args, secs, WinLogon::S4U, None);
+    if register(&s4u, data_dir).is_ok() {
+        return Ok(format!("scheduled task \"tokmeter\" every {every} min (runs whether or not you are logged on)"));
     }
-    let args = job_files::schtasks_create_args(&command, secs);
-    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    run("schtasks", &args)?;
-    // schtasks makes tasks "start only on AC power"; laptops on battery would get no samples.
-    let battery = run(
-        "powershell",
-        &[
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            "Set-ScheduledTask -TaskName tokmeter -Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable) | Out-Null",
-        ],
-    );
-    let note = if battery.is_err() { " (could not allow running on battery)" } else { "" };
-    Ok(format!("scheduled task \"tokmeter\" every {} min{note}", job_files::windows_minutes(secs)))
+    let conhost = std::env::var_os("SystemRoot").map(|r| PathBuf::from(r).join("System32").join("conhost.exe")).filter(|p| p.exists());
+    let interactive = windows_register_script(exe, args, secs, WinLogon::Interactive, conhost.as_deref());
+    register(&interactive, data_dir)?;
+    Ok(format!("scheduled task \"tokmeter\" every {every} min (runs while you are logged on)"))
 }
 
 #[cfg(windows)]
