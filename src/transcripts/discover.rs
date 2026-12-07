@@ -1,7 +1,8 @@
 //! Where Claude Code keeps its transcripts.
 //!
 //! Roots: every directory in `CLAUDE_CONFIG_DIR` (comma separated, as ccusage reads it), else
-//! `~/.claude`. Transcripts: `<root>/projects/**/*.jsonl`, which includes `subagents/` files.
+//! `~/.claude` and `~/.config/claude` (XDG path of some Claude Code versions). Transcripts:
+//! `<root>/projects/**/*.jsonl`, which includes `subagents/` files.
 
 use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
@@ -15,9 +16,17 @@ pub fn config_roots() -> Vec<PathBuf> {
             .filter(|s| !s.is_empty())
             .map(PathBuf::from)
             .collect(),
-        _ => dirs::home_dir().map(|h| vec![h.join(".claude")]).unwrap_or_default(),
+        _ => dirs::home_dir().map(|h| vec![h.join(".claude"), h.join(".config").join("claude")]).unwrap_or_default(),
     };
-    candidates.into_iter().filter(|d| d.join("projects").is_dir()).collect()
+    // Canonical paths, deduped: the same directory reached twice (symlink) is read once.
+    let mut roots: Vec<PathBuf> = candidates
+        .into_iter()
+        .filter(|d| d.join("projects").is_dir())
+        .map(|d| d.canonicalize().unwrap_or(d))
+        .collect();
+    roots.sort();
+    roots.dedup();
+    roots
 }
 
 /// Every `*.jsonl` under `<root>/projects`, for each root. Unreadable entries are skipped.

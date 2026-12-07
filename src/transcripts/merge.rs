@@ -7,12 +7,19 @@
 
 use crate::tokens::{ByModel, Channels};
 use crate::transcripts::parse::UsageRecord;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
+
+/// Merged usage of one message.
+#[derive(Debug, Clone)]
+pub struct Merged {
+    pub model: String,
+    pub channels: Channels,
+}
 
 #[derive(Default)]
 pub struct Merger {
-    keyed: FxHashMap<String, (String, Channels)>,
-    unkeyed: Vec<(String, Channels)>,
+    pub keyed: FxHashMap<String, Merged>,
+    pub unkeyed: Vec<Merged>,
 }
 
 impl Merger {
@@ -20,36 +27,35 @@ impl Merger {
         Self::default()
     }
 
-    /// Add a record unless `already_counted` holds its key (counted by an earlier run).
-    pub fn add(&mut self, rec: UsageRecord, already_counted: &FxHashSet<String>) {
+    pub fn add(&mut self, rec: UsageRecord) {
+        let merged = Merged { model: rec.model, channels: rec.channels };
         match rec.key {
-            Some(k) if already_counted.contains(&k) => {}
             Some(k) => {
-                self.keyed
-                    .entry(k)
-                    .and_modify(|(_, ch)| ch.max_merge(&rec.channels))
-                    .or_insert((rec.model, rec.channels));
+                self.keyed.entry(k).and_modify(|m| m.channels.max_merge(&merged.channels)).or_insert(merged);
             }
-            None => self.unkeyed.push((rec.model, rec.channels)),
+            None => self.unkeyed.push(merged),
         }
-    }
-
-    /// Keys merged so far (to remember across runs).
-    pub fn keys(&self) -> impl Iterator<Item = &String> {
-        self.keyed.keys()
     }
 
     /// Per-model totals; zero-usage messages are left out.
     pub fn finish(self) -> ByModel {
         let mut out = ByModel::new();
-        for (model, ch) in self.keyed.into_values().chain(self.unkeyed) {
-            if ch.is_zero() {
-                continue;
-            }
-            let t = out.entry(model).or_default();
-            t.channels.add(&ch);
-            t.messages += 1;
+        for m in self.keyed.into_values().chain(self.unkeyed) {
+            add_message(&mut out, &m.model, &m.channels, true);
         }
         out
+    }
+}
+
+/// Add one message's channels to `out`. `new_message` false = a later delta of a message
+/// already counted (its tokens add, the message count does not).
+pub fn add_message(out: &mut ByModel, model: &str, ch: &Channels, new_message: bool) {
+    if ch.is_zero() {
+        return;
+    }
+    let t = out.entry(model.to_owned()).or_default();
+    t.channels.add(ch);
+    if new_message {
+        t.messages = t.messages.saturating_add(1);
     }
 }

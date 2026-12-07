@@ -25,16 +25,30 @@ impl Channels {
         self.cache_write_1h = self.cache_write_1h.max(o.cache_write_1h);
     }
 
+    /// Saturating, so a corrupt line with absurd counts cannot overflow.
     pub fn add(&mut self, o: &Channels) {
-        self.input += o.input;
-        self.output += o.output;
-        self.cache_read += o.cache_read;
-        self.cache_write_5m += o.cache_write_5m;
-        self.cache_write_1h += o.cache_write_1h;
+        self.input = self.input.saturating_add(o.input);
+        self.output = self.output.saturating_add(o.output);
+        self.cache_read = self.cache_read.saturating_add(o.cache_read);
+        self.cache_write_5m = self.cache_write_5m.saturating_add(o.cache_write_5m);
+        self.cache_write_1h = self.cache_write_1h.saturating_add(o.cache_write_1h);
+    }
+
+    /// What grew from `o` to `self`, per channel (never negative).
+    pub fn saturating_sub(&self, o: &Channels) -> Channels {
+        Channels {
+            input: self.input.saturating_sub(o.input),
+            output: self.output.saturating_sub(o.output),
+            cache_read: self.cache_read.saturating_sub(o.cache_read),
+            cache_write_5m: self.cache_write_5m.saturating_sub(o.cache_write_5m),
+            cache_write_1h: self.cache_write_1h.saturating_sub(o.cache_write_1h),
+        }
     }
 
     pub fn total(&self) -> u64 {
-        self.input + self.output + self.cache_read + self.cache_write_5m + self.cache_write_1h
+        [self.input, self.output, self.cache_read, self.cache_write_5m, self.cache_write_1h]
+            .iter()
+            .fold(0u64, |a, b| a.saturating_add(*b))
     }
 
     pub fn is_zero(&self) -> bool {
@@ -58,7 +72,7 @@ pub fn grand_total(by_model: &ByModel) -> ModelTotals {
     let mut t = ModelTotals::default();
     for m in by_model.values() {
         t.channels.add(&m.channels);
-        t.messages += m.messages;
+        t.messages = t.messages.saturating_add(m.messages);
     }
     t
 }

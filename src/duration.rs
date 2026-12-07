@@ -13,5 +13,6 @@ pub fn parse_secs(s: &str) -> Result<u64, String> {
         "d" => 86_400,
         _ => return Err(format!("unknown unit {unit:?} in {s:?} (use s, m, h or d)")),
     };
-    n.checked_mul(mult).ok_or_else(|| format!("duration too large: {s:?}"))
+    const MAX_SECS: u64 = 10 * 366 * 86_400; // ten years is plenty, and keeps time math in range
+    n.checked_mul(mult).filter(|v| *v <= MAX_SECS).ok_or_else(|| format!("duration too large: {s:?} (max 10 years)"))
 }
