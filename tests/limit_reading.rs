@@ -94,6 +94,7 @@ fn a_store_without_a_token_is_no_login() {
 // ---- statusline tap -----------------------------------------------------------------------
 
 use tokmeter::limits::statusline_tap::{Tapped, fresh, parse_statusline};
+use tokmeter::limits::usage_api::Limits;
 
 /// Shape of the JSON Claude Code pipes to the statusline command (trimmed).
 const STATUSLINE: &str = r#"{"session_id":"s","model":{"id":"claude-opus-5-5"},"context_window":{"used_percentage":40},
@@ -116,9 +117,69 @@ fn a_statusline_json_without_rate_limits_saves_nothing() {
 
 #[test]
 fn tapped_limits_are_used_only_while_fresh() {
-    let tapped = Tapped { at: 1000, limits: parse_statusline(STATUSLINE).unwrap() };
+    let tapped = Tapped::merge(None, 1000, parse_statusline(STATUSLINE).unwrap());
     assert!(fresh(Some(tapped.clone()), 1000 + 600, 600).is_some(), "10 minutes old is still fresh");
     assert!(fresh(Some(tapped.clone()), 1000 + 601, 600).is_none(), "older falls back to the API");
     assert!(fresh(Some(tapped), 900, 600).is_none(), "a tap from the future (clock change) is ignored");
     assert!(fresh(None, 1000, 600).is_none());
+}
+
+const ONLY_WEEKLY: &str = r#"{"rate_limits":{"seven_day":{"used_percentage":30.0,"resets_at":1797100000}}}"#;
+
+#[test]
+fn a_refresh_with_only_one_window_keeps_the_other_windows_last_reading() {
+    let first = Tapped::merge(None, 1000, parse_statusline(STATUSLINE).unwrap());
+    let later = Tapped::merge(Some(first), 1200, parse_statusline(ONLY_WEEKLY).unwrap());
+    let now = fresh(Some(later), 1300, 600).unwrap();
+    assert_eq!(now.five_hour.unwrap().pct, 23.5, "the 5-hour reading from the first refresh survives");
+    assert_eq!(now.seven_day.unwrap().pct, 30.0, "the weekly reading is the newer one");
+}
+
+#[test]
+fn a_kept_window_goes_stale_by_its_own_age_not_the_newest_refresh() {
+    let first = Tapped::merge(None, 1000, parse_statusline(STATUSLINE).unwrap());
+    let later = Tapped::merge(Some(first), 1500, parse_statusline(ONLY_WEEKLY).unwrap());
+    let now: Limits = fresh(Some(later), 1000 + 601, 600).unwrap();
+    assert!(now.five_hour.is_none(), "5-hour was last read 601 s ago");
+    assert_eq!(now.seven_day.unwrap().pct, 30.0);
+}
+
+/// A statusline JSON with one 5-hour reading; `reset` is the unix second it resets at.
+fn five_hour_reading(pct: f64, reset: i64) -> Limits {
+    parse_statusline(&format!(r#"{{"rate_limits":{{"five_hour":{{"used_percentage":{pct},"resets_at":{reset}}}}}}}"#)).unwrap()
+}
+
+/// What the 5-hour window reads after these refreshes, `(read at, pct, reset)` in order.
+fn five_hour_after(refreshes: &[(i64, f64, i64)], now: i64) -> Option<f64> {
+    let mut tapped = None;
+    for &(at, pct, reset) in refreshes {
+        tapped = Some(Tapped::merge(tapped, at, five_hour_reading(pct, reset)));
+    }
+    fresh(tapped, now, 600)?.five_hour.map(|w| w.pct)
+}
+
+const RESET: i64 = 1_796_648_000;
+
+#[test]
+fn an_idle_session_repeating_an_older_lower_percentage_does_not_win() {
+    let seen = five_hour_after(&[(1000, 12.0, RESET), (1010, 9.0, RESET)], 1020);
+    assert_eq!(seen, Some(12.0), "usage only rises within a window; 9% is a stale session");
+}
+
+#[test]
+fn a_stale_lower_reading_does_not_keep_the_highest_one_looking_fresh() {
+    let seen = five_hour_after(&[(1000, 12.0, RESET), (1500, 9.0, RESET)], 1000 + 601);
+    assert_eq!(seen, None, "12% was last really seen 601 s ago, so the API is asked instead");
+}
+
+#[test]
+fn a_reading_for_the_previous_window_is_ignored_and_a_new_window_replaces_the_old() {
+    let five_h = 5 * 3600;
+    assert_eq!(five_hour_after(&[(1000, 3.0, RESET), (1010, 40.0, RESET - five_h)], 1020), Some(3.0));
+    assert_eq!(five_hour_after(&[(1000, 40.0, RESET), (1010, 1.0, RESET + five_h)], 1020), Some(1.0));
+}
+
+#[test]
+fn a_window_that_has_already_reset_is_not_used() {
+    assert_eq!(five_hour_after(&[(RESET - 60, 50.0, RESET)], RESET + 1), None);
 }

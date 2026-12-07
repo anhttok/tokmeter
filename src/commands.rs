@@ -97,8 +97,8 @@ pub fn tap() {
         return;
     }
     let Some(limits) = statusline_tap::parse_statusline(&input) else { return };
-    let tapped = statusline_tap::Tapped { at: Timestamp::now().as_second(), limits };
     if let Ok(store) = Store::open(data_dir()) {
+        let tapped = statusline_tap::Tapped::merge(store.load_tap(), Timestamp::now().as_second(), limits);
         let _ = store.save_tap(&tapped);
     }
 }

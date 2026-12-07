@@ -55,19 +55,25 @@ struct Read {
     error: Option<String>,
 }
 
-/// Fresh statusline limits first (no request); otherwise the API, honouring a 429 backoff.
+/// Fresh statusline limits first (no request). When the tap lacks a window (statusline input
+/// often carries only one), ask the API, honouring a 429 backoff; if that fails too, keep what
+/// the tap has.
 fn read_limits(state: &mut State, tapped: Option<Tapped>, now_unix: i64) -> (Identity, Read) {
     let login = stored_login::load();
     let identity = login.as_ref().map(|l| l.identity.clone()).unwrap_or_default();
-    if let Some(l) = statusline_tap::fresh(tapped, now_unix, TAP_MAX_AGE_SECS) {
-        return (identity, Read { limits: Some(l), source: Some("statusline".into()), error: None });
+    let tap = statusline_tap::fresh(tapped, now_unix, TAP_MAX_AGE_SECS);
+    if let Some(l) = tap.as_ref().filter(|l| l.five_hour.is_some() && l.seven_day.is_some()) {
+        return (identity, Read { limits: Some(l.clone()), source: Some("statusline".into()), error: None });
     }
-    let (id, limits, error) = match login {
+    let (id, api, error) = match login {
         Ok(l) => call_api(state, l, now_unix),
         Err(e) => (identity, None, Some(e.to_string())),
     };
-    let source = limits.as_ref().map(|_| "api".to_owned());
-    (id, Read { limits, source, error })
+    match (api, tap) {
+        (Some(l), _) => (id, Read { limits: Some(l), source: Some("api".into()), error: None }),
+        (None, Some(l)) => (id, Read { limits: Some(l), source: Some("statusline".into()), error }),
+        (None, None) => (id, Read { limits: None, source: None, error }),
+    }
 }
 
 fn call_api(state: &mut State, login: stored_login::StoredLogin, now_unix: i64) -> (Identity, Option<usage_api::Limits>, Option<String>) {
