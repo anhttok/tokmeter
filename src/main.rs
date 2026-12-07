@@ -3,6 +3,7 @@
 use clap::{Parser, Subcommand};
 use jiff::{SignedDuration, Timestamp};
 use tokmeter::duration::parse_secs;
+use tokmeter::limits::{stored_login, usage_api};
 use tokmeter::tokens::{ByModel, grand_total};
 use tokmeter::transcripts::{discover, reader};
 
@@ -24,13 +25,47 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// The account's limit percentages right now (5-hour and weekly), plus its plan.
+    Limits {
+        /// Print JSON.
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 fn main() {
     let cli = Cli::parse();
     match cli.cmd {
         Cmd::Tokens { since, json } => cmd_tokens(since, json),
+        Cmd::Limits { json } => cmd_limits(json),
     }
+}
+
+fn cmd_limits(json: bool) {
+    let login = stored_login::load().unwrap_or_else(|e| fail(&e.to_string()));
+    let limits = usage_api::fetch(&login.access_token).unwrap_or_else(|e| fail(&e.to_string()));
+    let id = &login.identity;
+    if json {
+        let v = serde_json::json!({
+            "plan": id.plan, "tier": id.tier, "account": id.account, "org": id.org,
+            "five_hour": limits.five_hour, "seven_day": limits.seven_day,
+        });
+        println!("{}", serde_json::to_string_pretty(&v).expect("serialize limits"));
+        return;
+    }
+    let short = |s: &Option<String>| s.as_deref().map(|v| v.chars().take(8).collect::<String>()).unwrap_or_else(|| "unknown".into());
+    println!("plan {} · tier {} · account {}", id.plan.as_deref().unwrap_or("unknown"), id.tier.as_deref().unwrap_or("unknown"), short(&id.account));
+    for (name, w) in [("5-hour", &limits.five_hour), ("weekly", &limits.seven_day)] {
+        match w {
+            Some(w) => println!("{name:<7} {:>5.1}%   resets {}", w.pct, w.resets_at.as_deref().unwrap_or("?")),
+            None => println!("{name:<7}   n/a"),
+        }
+    }
+}
+
+fn fail(msg: &str) -> ! {
+    eprintln!("tokmeter: {msg}");
+    std::process::exit(1);
 }
 
 fn cmd_tokens(since_secs: u64, json: bool) {
