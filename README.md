@@ -1,0 +1,50 @@
+# tokmeter
+
+How many tokens is 1% of your Claude Code limit? `tokmeter` samples your real
+5-hour and weekly limit percentage every 5 minutes, next to the tokens your local Claude Code
+sessions spent, and tells you the exchange rate.
+
+Unofficial; not affiliated with Anthropic. Works with Claude Code subscriptions (Pro/Max).
+
+> **Status: early development.** Today only `tokmeter tokens --since 5h` works (local token totals).
+> Limit sampling, `report` and `install` are being built; install commands below apply from the first release.
+
+## Install
+```sh
+# macOS / Linux
+curl -LsSf https://github.com/anhttok/tokmeter/releases/latest/download/tokmeter-installer.sh | sh
+# Windows (PowerShell)
+powershell -c "irm https://github.com/anhttok/tokmeter/releases/latest/download/tokmeter-installer.ps1 | iex"
+# or, with Rust installed
+cargo install --git https://github.com/anhttok/tokmeter
+```
+
+## Use
+```sh
+tokmeter install                 # schedule `sample` every 5 min (launchd / systemd --user / Task Scheduler)
+tokmeter install --interval 10m  # pick your own interval (5m–60m; default 5m)
+tokmeter tokens --since 5h       # tokens your local sessions spent (works today)
+tokmeter now                     # current % + tokens since last sample
+tokmeter report      # 1% ≈ N tokens, per window, per model, per token type
+tokmeter uninstall
+```
+
+## How it reads data
+- **Limit %**: `GET api.anthropic.com/api/oauth/usage` with the token Claude Code already stores
+  (macOS Keychain `Claude Code-credentials`, else `~/.claude/.credentials.json`). Read-only: it never
+  refreshes or writes your credentials. Uses `utilization_precise` when available.
+- **Tokens**: Claude Code transcripts `~/.claude/projects/**/*.jsonl` (incl. subagents), read
+  incrementally. Each API message counted once (`message.id` + `requestId`), taking the maximum of each
+  token type across repeated lines. Token types kept separate: input, output, cache read,
+  cache write 5m, cache write 1h.
+- **Data**: `samples.jsonl` in your data dir. Nothing leaves your machine except the usage request.
+
+## Caveats
+- The % is account-wide; tokens are counted on this machine only. Usage from other machines or
+  claude.ai is detected (Δ% with no local tokens) and left out of the ratio.
+- The usage endpoint is undocumented and may change.
+
+## Credits
+Logic studied from (re-implemented, not copied): ccusage (dedupe keys, 1h cache split, blocks),
+t3code (per-channel max merge), burnrate / CodexBar / clauth (usage endpoint, credentials,
+backoff). MIT.

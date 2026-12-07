@@ -1,0 +1,26 @@
+[package]
+name = "tokmeter"
+version = "0.1.0"
+edition = "2024"
+description = "How many tokens is 1% of your Claude Code limit? Samples the real limit % next to local token usage."
+license = "MIT"
+repository = "https://github.com/anhttok/tokmeter"
+readme = "README.md"
+keywords = ["claude-code", "tokens", "usage", "rate-limit", "cli"]
+categories = ["command-line-utilities"]
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+dirs = "6"
+jiff = "0.2"
+memchr = "2"
+rustc-hash = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+walkdir = "2"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
