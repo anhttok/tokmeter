@@ -56,7 +56,8 @@ account per machine.
   cache write 5m, cache write 1h.
 - **Data**: `samples.jsonl` in your data dir (macOS `~/Library/Application Support/tokmeter`,
   Linux `~/.local/share/tokmeter`, Windows `%APPDATA%\tokmeter`, or `TOKMETER_DATA_DIR`). Every
-  sample is tagged with account, plan and rate-limit tier, and `report` groups by them, so switching
+  sample is tagged with account, plan and rate-limit tier (account id from the stored login, else
+  `oauthAccount.accountUuid` in Claude Code's `.claude.json`; email and name are never read), and `report` groups by them, so switching
   accounts or plans never mixes rates. Nothing leaves your machine except the usage request.
 - **Report**: pairs consecutive samples of the same account, tier and reset window; a rise in %
   with no local tokens is set aside as "used elsewhere".

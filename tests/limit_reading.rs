@@ -93,6 +93,7 @@ fn a_store_without_a_token_is_no_login() {
 
 // ---- statusline tap -----------------------------------------------------------------------
 
+use tokmeter::limits::account_profile::parse_profile;
 use tokmeter::limits::statusline_tap::{Tapped, fresh, parse_statusline};
 use tokmeter::limits::usage_api::Limits;
 
@@ -189,4 +190,11 @@ fn an_idle_session_repeating_the_same_percentage_lets_the_reading_age_out() {
     // Usage on another machine would not show here, so an unchanged value must not stay fresh.
     let seen = five_hour_after(&[(1000, 12.0, RESET), (1300, 12.0, RESET), (1590, 12.0, RESET)], 1000 + 601);
     assert_eq!(seen, None, "12% was first seen 601 s ago and never rose: ask the API instead");
+}
+
+#[test]
+fn a_login_without_an_account_id_is_identified_from_claude_codes_global_config() {
+    let config = r#"{"numStartups": 3, "oauthAccount": {"accountUuid": "acc-made-up", "organizationUuid": "org-made-up", "emailAddress": "x@example.com"}}"#;
+    assert_eq!(parse_profile(config), Some((Some("acc-made-up".into()), Some("org-made-up".into()))));
+    assert_eq!(parse_profile(r#"{"numStartups": 3}"#), None, "logged out: nothing to fill in");
 }

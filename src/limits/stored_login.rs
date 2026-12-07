@@ -113,7 +113,9 @@ pub fn load() -> Result<StoredLogin, LoginError> {
     }
     let found =
         from_keychain().or_else(|| stored_files().iter().find_map(|p| std::fs::read_to_string(p).ok().and_then(|s| parse_stored(&s))));
-    check_scope(found.ok_or(LoginError::NotFound)?)
+    let mut login = found.ok_or(LoginError::NotFound)?;
+    super::account_profile::fill_missing_ids(&mut login.identity);
+    check_scope(login)
 }
 
 /// A token listing scopes must include the usage scope; one without a list is tried as is.
