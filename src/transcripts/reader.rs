@@ -36,7 +36,7 @@ pub struct SeenMessage {
 }
 
 /// Persisted between runs.
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ReadState {
     /// Unix seconds of the previous run; `None` = never initialised.
     pub last_run_unix: Option<i64>,
