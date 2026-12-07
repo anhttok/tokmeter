@@ -1,9 +1,11 @@
 //! tokmeter CLI: argument parsing and dispatch. Command bodies live in `commands.rs`.
 
 mod commands;
+mod commands_scheduler;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use tokmeter::duration::parse_secs;
+use tokmeter::scheduler::DEFAULT_SECS;
 
 #[derive(Parser)]
 #[command(version, about = "How many tokens is 1% of your Claude Code limit?")]
@@ -60,6 +62,16 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Run `sample` in the background every N minutes (launchd / systemd timer / Task Scheduler).
+    Install {
+        /// How often to sample: 5m to 60m.
+        #[arg(long, value_parser = parse_secs, default_value_t = DEFAULT_SECS)]
+        interval: u64,
+    },
+    /// Stop the background job (recorded samples are kept).
+    Uninstall,
+    /// Is the job installed, when was the last sample, did it fail?
+    Status,
     /// The account's limit percentages right now (5-hour and weekly), plus its plan.
     Limits {
         /// Print JSON.
@@ -76,5 +88,8 @@ fn main() {
         Cmd::Report { window, since, account, tier, json } => commands::report(window, since, account, tier, json),
         Cmd::Tokens { since, json } => commands::tokens(since, json),
         Cmd::Limits { json } => commands::limits(json),
+        Cmd::Install { interval } => commands_scheduler::install(interval),
+        Cmd::Uninstall => commands_scheduler::uninstall(),
+        Cmd::Status => commands_scheduler::status(),
     }
 }
