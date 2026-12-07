@@ -1,5 +1,6 @@
 //! One sample: the limit percentages now, and the tokens this machine spent since the last one.
 
+use crate::limits::account_profile;
 use crate::limits::statusline_tap::{self, Tapped};
 use crate::limits::stored_login::{self, Identity};
 use crate::limits::usage_api::{self, UsageError, Window};
@@ -60,7 +61,9 @@ struct Read {
 /// the tap has.
 fn read_limits(state: &mut State, tapped: Option<Tapped>, now_unix: i64) -> (Identity, Read) {
     let login = stored_login::load();
-    let identity = login.as_ref().map(|l| l.identity.clone()).unwrap_or_default();
+    let mut identity = login.as_ref().map(|l| l.identity.clone()).unwrap_or_default();
+    // Without a readable login (logged out, locked keychain over SSH) the tokens still get an account.
+    account_profile::fill_missing_ids(&mut identity);
     let tap = statusline_tap::fresh(tapped, now_unix, TAP_MAX_AGE_SECS);
     if let Some(l) = tap.as_ref().filter(|l| l.five_hour.is_some() && l.seven_day.is_some()) {
         return (identity, Read { limits: Some(l.clone()), source: Some("statusline".into()), error: None });
